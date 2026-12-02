@@ -1,0 +1,54 @@
+name: verify
+
+# ABI 兼容不能只靠口头承诺。本工作流把"结构体布局、契约常量、对齐属性、
+# 三方一致性"变成机器约束：任何字段变更导致断言失效，CI 即失败。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  abi:
+    name: ABI 断言与一致性（C11 / C++17 / TS）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 zig（提供 C/C++ 编译器）
+        uses: goto-bus-stop/setup-zig@v2
+        with:
+          version: 0.13.0
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: C11 布局与契约常量断言
+        run: |
+          zig cc -std=c11 -Wall -Wextra -Werror -I. verify/verify_layout.c -o verify_layout
+          ./verify_layout
+
+      - name: C11 全量对齐断言
+        run: |
+          zig cc -std=c11 -Wall -Wextra -Werror -I. verify/verify_align.c -o verify_align
+          ./verify_align
+
+      - name: C++17 可编译性
+        run: |
+          zig c++ -x c++ -std=c++17 -Wall -Wextra -c -I. verify/verify_align.c -o verify_align.o
+
+      - name: 三方一致性自检
+        run: python verify/consistency_check.py
+
+      - name: 安装 Node（供类型检查）
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: TypeScript 类型检查
+        run: |
+          npm install --no-save typescript@5
+          cd verify/ts && npx tsc -p tsconfig.json
